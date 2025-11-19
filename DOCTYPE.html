@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>簡易五子棋 (人機對戰)</title>
+    <style>
+        body {
+            font-family: "Microsoft JhengHei", sans-serif;
+            background-color: #f0f0f0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+        h1 { color: #333; margin-bottom: 10px; }
+        #status { margin-bottom: 15px; font-size: 1.2em; font-weight: bold; color: #555; }
+        canvas {
+            background-color: #DEB887; /* 木頭色 */
+            box-shadow: 5px 5px 15px rgba(0,0,0,0.3);
+            cursor: pointer;
+            border-radius: 4px;
+        }
+        .btn-group { margin-top: 20px; }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #333;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            transition: background 0.3s;
+        }
+        button:hover { background-color: #555; }
+    </style>
+</head>
+<body>
+
+    <h1>五子棋對戰</h1>
+    <div id="status">輪到黑棋 (玩家) 下手</div>
+    <canvas id="chessBoard" width="450" height="450"></canvas>
+    
+    <div class="btn-group">
+        <button onclick="restartGame()">重新開始</button>
+    </div>
+
+<script>
+    const canvas = document.getElementById('chessBoard');
+    const context = canvas.getContext('2d');
+    const statusDiv = document.getElementById('status');
+    
+    // 棋盤設定
+    const ROW = 15;
+    const COL = 15;
+    const PADDING = 15;
+    const CELL_SIZE = 30;
+    
+    let isGameOver = false;
+    let board = []; // 0: 空, 1: 黑(玩家), 2: 白(電腦)
+    let turn = 1; // 1: 黑, 2: 白
+
+    // 初始化
+    function init() {
+        isGameOver = false;
+        turn = 1; // 玩家先手
+        board = Array.from({ length: ROW }, () => Array(COL).fill(0));
+        statusDiv.innerText = "輪到黑棋 (玩家) 下手";
+        drawBoard();
+    }
+
+    // 繪製棋盤
+    function drawBoard() {
+        context.clearRect(0, 0, canvas.width, canvas.height);
+        
+        // 畫線
+        context.strokeStyle = "#000";
+        for (let i = 0; i < ROW; i++) {
+            // 橫線
+            context.beginPath();
+            context.moveTo(PADDING, PADDING + i * CELL_SIZE);
+            context.lineTo(PADDING + (COL - 1) * CELL_SIZE, PADDING + i * CELL_SIZE);
+            context.stroke();
+            // 直線
+            context.beginPath();
+            context.moveTo(PADDING + i * CELL_SIZE, PADDING);
+            context.lineTo(PADDING + i * CELL_SIZE, PADDING + (ROW - 1) * CELL_SIZE);
+            context.stroke();
+        }
+
+        // 畫棋子
+        for(let r = 0; r < ROW; r++){
+            for(let c = 0; c < COL; c++){
+                if(board[r][c] !== 0){
+                    drawPiece(r, c, board[r][c] === 1);
+                }
+            }
+        }
+    }
+
+    // 畫單顆棋子
+    function drawPiece(r, c, isBlack) {
+        context.beginPath();
+        context.arc(PADDING + c * CELL_SIZE, PADDING + r * CELL_SIZE, 13, 0, 2 * Math.PI);
+        context.closePath();
+        
+        // 漸層效果
+        const gradient = context.createRadialGradient(
+            PADDING + c * CELL_SIZE + 2, PADDING + r * CELL_SIZE - 2, 13,
+            PADDING + c * CELL_SIZE + 2, PADDING + r * CELL_SIZE - 2, 0
+        );
+        
+        if (isBlack) {
+            gradient.addColorStop(0, "#0a0a0a");
+            gradient.addColorStop(1, "#636766");
+        } else {
+            gradient.addColorStop(0, "#d1d1d1");
+            gradient.addColorStop(1, "#f9f9f9");
+        }
+        
+        context.fillStyle = gradient;
+        context.fill();
+    }
+
+    // 點擊事件
+    canvas.onclick = function(e) {
+        if (isGameOver || turn !== 1) return;
+
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        // 計算落點索引
+        const c = Math.round((x - PADDING) / CELL_SIZE);
+        const r = Math.round((y - PADDING) / CELL_SIZE);
+
+        // 邊界與空位檢查
+        if (r < 0 || r >= ROW || c < 0 || c >= COL || board[r][c] !== 0) return;
+
+        // 玩家下棋
+        board[r][c] = 1;
+        drawBoard();
+        
+        if (checkWin(r, c, 1)) {
+            statusDiv.innerText = "黑棋 (玩家) 獲勝！";
+            isGameOver = true;
+            return;
+        }
+
+        turn = 2;
+        statusDiv.innerText = "電腦思考中...";
+        
+        // 延遲一下讓電腦看起來在思考
+        setTimeout(computerMove, 100); // 0.1秒回應，快速決策
+    };
+
+    // 電腦 AI (基於權重計算)
+    function computerMove() {
+        if(isGameOver) return;
+
+        // 簡單的權重矩陣
+        let maxScore = -1;
+        let bestMove = { r: 7, c: 7 };
+
+        // 遍歷所有空位，計算價值
+        for(let r = 0; r < ROW; r++){
+            for(let c = 0; c < COL; c++){
+                if(board[r][c] === 0) {
+                    // 攻擊分數 (電腦自己)
+                    let attackScore = evaluatePos(r, c, 2); 
+                    // 防守分數 (阻擋玩家)
+                    let defenseScore = evaluatePos(r, c, 1); 
+                    
+                    // 權重公式：通常防守比攻擊重要，除非自己能贏
+                    // 這裡設定為：若攻擊能贏(成5)則最高，否則綜合考量
+                    let score = attackScore + defenseScore;
+                    
+                    // 如果能活四，加權極大
+                    if(attackScore >= 10000) score += 10000; 
+                    if(defenseScore >= 10000) score += 5000; // 必須擋
+
+                    if(score > maxScore) {
+                        maxScore = score;
+                        bestMove = { r: r, c: c };
+                    } else if (score === maxScore) {
+                        // 隨機選一個同樣分數的，避免太死板
+                         if(Math.random() > 0.5) bestMove = { r: r, c: c };
+                    }
+                }
+            }
+        }
+
+        // 電腦落子
+        board[bestMove.r][bestMove.c] = 2;
+        drawBoard();
+
+        if (checkWin(bestMove.r, bestMove.c, 2)) {
+            statusDiv.innerText = "白棋 (電腦) 獲勝！";
+            isGameOver = true;
+        } else {
+            turn = 1;
+            statusDiv.innerText = "輪到黑棋 (玩家) 下手";
+        }
+    }
+
+    // 評估某個位置的分數 (檢查四個方向)
+    function evaluatePos(r, c, player) {
+        let score = 0;
+        // 方向：水平, 垂直, 左斜, 右斜
+        const directions = [[0,1], [1,0], [1,1], [1,-1]];
+        
+        for(let d of directions) {
+            let count = 1; // 連子數
+            let empty = 0; // 兩端是否有空位
+
+            // 正向檢查
+            for(let i=1; i<=4; i++) {
+                let nr = r + d[0]*i;
+                let nc = c + d[1]*i;
+                if(nr<0 || nr>=ROW || nc<0 || nc>=COL) break;
+                if(board[nr][nc] === player) count++;
+                else if(board[nr][nc] === 0) { empty++; break; }
+                else break; // 遇到對手
+            }
+            
+            // 反向檢查
+            for(let i=1; i<=4; i++) {
+                let nr = r - d[0]*i;
+                let nc = c - d[1]*i;
+                if(nr<0 || nr>=ROW || nc<0 || nc>=COL) break;
+                if(board[nr][nc] === player) count++;
+                else if(board[nr][nc] === 0) { empty++; break; }
+                else break;
+            }
+
+            // 給分邏輯 (類似投資EV，機會越大分數越高)
+            if(count >= 5) score += 100000; // 必勝/已勝
+            else if(count === 4 && empty === 2) score += 10000; // 活四
+            else if(count === 4 && empty === 1) score += 1000;  // 衝四
+            else if(count === 3 && empty === 2) score += 1000;  // 活三
+            else if(count === 3 && empty === 1) score += 100;   // 眠三
+            else if(count === 2 && empty === 2) score += 100;   // 活二
+            else if(count === 2 && empty === 1) score += 10;    // 眠二
+        }
+        return score;
+    }
+
+    // 勝利判定
+    function checkWin(r, c, player) {
+        const directions = [[0,1], [1,0], [1,1], [1,-1]];
+        for(let d of directions) {
+            let count = 1;
+            // 正向
+            for(let i=1; i<=4; i++) {
+                let nr = r + d[0]*i;
+                let nc = c + d[1]*i;
+                if(nr>=0 && nr<ROW && nc>=0 && nc<COL && board[nr][nc]===player) count++;
+                else break;
+            }
+            // 反向
+            for(let i=1; i<=4; i++) {
+                let nr = r - d[0]*i;
+                let nc = c - d[1]*i;
+                if(nr>=0 && nr<ROW && nc>=0 && nc<COL && board[nr][nc]===player) count++;
+                else break;
+            }
+            if(count >= 5) return true;
+        }
+        return false;
+    }
+
+    function restartGame() {
+        init();
+    }
+
+    // 啟動
+    init();
+
+</script>
+</body>
+</html>
